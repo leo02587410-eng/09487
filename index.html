@@ -232,6 +232,13 @@ datalist { display: none; }
     const s = ymd(weekStart), e = ymd(addDays(weekStart, 6));
     return entries.filter((x) => x.date >= s && x.date <= e);
   }
+  // Every Monday has a fixed 業務週會議 unless one is recorded or the day is 特休/連假.
+  function withMeeting(list) {
+    const mon = ymd(weekStart);
+    const day = list.filter((x) => x.date === mon);
+    if (day.some((x) => (x.content || "").includes("業務週會議") || x.content === "特休" || x.content === "連假")) return list;
+    return [{ id: "auto-meeting-" + mon, date: mon, location: "台中", client: "公司", content: "業務週會議", createdAt: -1, auto: true }, ...list];
+  }
 
   function renderHeader() {
     const end = addDays(weekStart, 6);
@@ -279,7 +286,11 @@ datalist { display: none; }
       const tx = document.createElement("span"); tx.className = "ftext"; tx.textContent = x.followup;
       f.append(cb, tag, tx); card.appendChild(f);
     }
-    if (db) {
+    if (x.auto) {
+      const n = document.createElement("div"); n.style.cssText = "font-size:12px;color:var(--muted)";
+      n.textContent = "每週一固定帶入，會寫進週報與 Excel。若當天請假，新增「特休」或「連假」就不會出現。";
+      card.appendChild(n);
+    } else if (db) {
       const act = document.createElement("div"); act.className = "entry-actions";
       const ed = document.createElement("button"); ed.className = "btn-ghost"; ed.textContent = "編輯"; ed.addEventListener("click", () => startEdit(x));
       const del = document.createElement("button"); del.className = "btn-ghost btn-danger"; del.textContent = "刪除";
@@ -303,7 +314,7 @@ datalist { display: none; }
       hits.forEach((x) => wrap.appendChild(entryEl(x, true)));
       list.appendChild(wrap); return;
     }
-    const w = weekEntries();
+    const w = withMeeting(weekEntries());
     if (!entries.length) {
       const s = document.createElement("div"); s.className = "state";
       s.innerHTML = "<b>還沒有任何紀錄</b><br>在左側填寫日期、地點、客戶名稱與談論內容，按「儲存紀錄」就會出現在這裡。";
@@ -404,7 +415,7 @@ datalist { display: none; }
 
   function reportText() {
     const end = addDays(weekStart, 6);
-    const w = weekEntries().sort(byDateTime);
+    const w = withMeeting(weekEntries()).sort(byDateTime);
     const lines = [`工作週報 ${ymd(weekStart)} ~ ${ymd(end)}（第 ${isoWeek(weekStart)} 週）`, `共 ${w.length} 筆紀錄，${new Set(w.map((x) => x.client)).size} 位客戶`, ""];
     let last = "";
     w.forEach((x) => {
@@ -507,7 +518,7 @@ function fillTemplate(ws, opts) {
       await wb.xlsx.load(bytes.buffer);
       const ws = wb.worksheets[0];
       const week = isoWeek(weekStart);
-      const all = weekEntries().sort(byDateTime);
+      const all = withMeeting(weekEntries()).sort(byDateTime);
       ws.getColumn(1).width = 16;
       ws.getColumn(3).width = 13;
       ws.getColumn(4).width = 15;
